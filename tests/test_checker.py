@@ -216,6 +216,11 @@ class Layover(unittest.TestCase):
         night = [seg(dt((2026, 12, 3), (21, 0)), dt((2026, 12, 3), (22, 0))),
                  seg(dt((2026, 12, 4), (6, 30)), dt((2026, 12, 4), (8, 0)))]
         self.assertEqual(longest_layover(night), 510)
+        from checker.sources.google import _hhmm
+        self.assertEqual((_hhmm([None, 30]), _hhmm([7]), _hhmm([None]), _hhmm(None)), ("00:30", "07:00", "00:00", None))
+        late = [seg(dt((2026, 12, 3), (22, 0)), dt((2026, 12, 3), (23, 10))),
+                seg(dt((2026, 12, 4), (None, 40)), dt((2026, 12, 4), (2, 0)))]
+        self.assertEqual(longest_layover(late), 90)
 
     def test_domestic_excluded(self):
         g = FakeGoogle()

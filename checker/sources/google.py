@@ -31,14 +31,23 @@ _orig_headers = S._shopping_rpc_headers
 CHEAPEST = ShoppingOptions(ranking_mode="cheapest", result_sort="price")
 
 
+def _hm(t) -> tuple[int, int] | None:
+    """Heure Google : [h, m], [h] (minutes nulles omises) ou [None, m] (heure 0 omise, ex. 00:30)."""
+    if not t:
+        return None
+    h = t[0] or 0
+    m = (t[1] if len(t) > 1 else 0) or 0
+    return int(h), int(m)
+
+
 def _minutes(dt) -> int | None:
-    """Minutes écoulées depuis l'an 0 pour un horaire Google (date [a, m, j], heure [h] ou [h, m])."""
+    """Minutes écoulées depuis l'an 0 pour un horaire Google (date [a, m, j] + heure)."""
     from datetime import datetime
-    if not dt.date or not dt.time:
+    hm = _hm(dt.time)
+    if not dt.date or hm is None or any(x is None for x in dt.date):
         return None
     y, mo, d = dt.date
-    t = dt.time
-    return int(datetime(y, mo, d, t[0], t[1] if len(t) > 1 else 0).timestamp() // 60)
+    return int(datetime(y, mo, d, *hm).timestamp() // 60)
 
 
 def longest_layover(segments) -> int:
@@ -53,10 +62,8 @@ def longest_layover(segments) -> int:
 
 
 def _hhmm(t) -> str | None:
-    """Google donne l'heure sous forme [h] ou [h, m] (les minutes à zéro sont omises)."""
-    if not t:
-        return None
-    return f"{t[0]:02d}:{(t[1] if len(t) > 1 else 0):02d}"
+    hm = _hm(t)
+    return f"{hm[0]:02d}:{hm[1]:02d}" if hm else None
 
 
 class Blocked(Exception):
