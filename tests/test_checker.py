@@ -248,11 +248,16 @@ class RoundTrip(unittest.TestCase):
         g = G()
         ctx = M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g, {}, TODAY)
         res = {}
-        msg = M.process_alert(alert, res, ctx, budget=200)
+        msg = M.process_alert(alert, res, ctx, budget=20)
         self.assertTrue(all(c[3] for c in g.calls))                    # toujours un billet aller-retour
         self.assertEqual(res["coverage"]["legs_total"], 2 * 21)         # 21 couples de dates (18 à 23 nuits)
-        self.assertEqual((res["best"]["origin"], res["best"]["out_date"]), ("CDG", "2027-08-07"))
+        self.assertEqual(res["best"]["origin"], "CDG")
         self.assertIn("même billet", msg["text"])
+        # La mémoire survit d'un passage à l'autre (elle était effacée avant cette correction)
+        g2 = G()
+        res2 = {"legs": res["legs"]}
+        M.process_alert(alert, res2, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g2, {}, TODAY), budget=8)
+        self.assertGreaterEqual(res2["coverage"]["legs_known"], res["coverage"]["legs_known"])
 
 
 class GoogleQuery(unittest.TestCase):

@@ -388,16 +388,17 @@ def process_alert(alert: dict, res: dict, ctx: Ctx, budget: int) -> dict | None:
     if not outs:
         return None
 
+    if alert.get("round_trip") and alert["destinations"]:
+        # Billets aller-retour : mémoire à clés « RT:… », triée par process_round_trip lui-même.
+        dests = [x for x in alert["destinations"] if x not in alert["origins"]]
+        return process_round_trip(alert, res, ctx, budget, outs, rets, dests)
+
     # Mémoire : on oublie les trajets passés ou qui ne correspondent plus à l'alerte.
     store = res.setdefault("legs", {})
     allowed = set(outs) | set(rets)
     for k in list(store):
-        if k.split("@")[1] not in allowed:
+        if k.startswith("RT:") or k.split("@")[1] not in allowed:
             del store[k]
-
-    if alert.get("round_trip") and alert["destinations"]:
-        dests = [x for x in alert["destinations"] if x not in alert["origins"]]
-        return process_round_trip(alert, res, ctx, budget, outs, rets, dests)
 
     tp = tp_discovery(alert, res, ctx, outs, rets)
     if alert["destinations"]:
