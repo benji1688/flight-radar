@@ -322,7 +322,8 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
         best = trips()[:2]
         queue = [(t.out.origin, t.out.destination, t.out.date, t.ret.date) for t in best
                  if age(store[rt_key(t.out.origin, t.out.destination, t.out.date, t.ret.date)].get("at"), ctx.now) >= top_ttl]
-        queue += [c for c in combos if rt_key(*c) not in store]
+        # Billets jamais vérifiés, dates par dates : chaque aéroport de départ est couvert dès les premiers passages.
+        queue += sorted((c for c in combos if rt_key(*c) not in store), key=lambda c: (c[2], c[3]))
         queue += [c for _, c in sorted((store[rt_key(*c)]["at"], c) for c in combos if rt_key(*c) in store
                                        and age(store[rt_key(*c)]["at"], ctx.now) >= LEG_TTL)]
         seen = set()
