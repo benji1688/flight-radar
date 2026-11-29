@@ -142,6 +142,15 @@ class FakeTP:
             return [leg(origin, "LYS", "2026-12-06", 30, "21:00", source="aviasales")]
         return []
 
+    def round_trip(self, origin, dest, mo, mr, direct, fx, fee):
+        self.calls += 1
+        if origin == "GVA":
+            return [{"out": leg("GVA", dest, "2027-08-03", 540, "11:00", source="aviasales", stops=0),
+                     "ret_date": "2027-08-22", "ret_time": "23:30", "ret_stops": 0},
+                    {"out": leg("GVA", dest, "2027-08-03", 400, "11:00", source="aviasales", stops=1),
+                     "ret_date": "2027-08-22", "ret_time": "23:30", "ret_stops": 1}]   # escale de durée inconnue
+        return []
+
 
 class FakeGoogle:
     """Barcelone pas cher le jeudi soir et le dimanche ; la Pologne bat la France de 20 € sur l'aller."""
@@ -258,6 +267,13 @@ class RoundTrip(unittest.TestCase):
         res2 = {"legs": res["legs"]}
         M.process_alert(alert, res2, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g2, {}, TODAY), budget=8)
         self.assertGreaterEqual(res2["coverage"]["legs_known"], res["coverage"]["legs_known"])
+        # Estimations Aviasales aller-retour : le direct GVA à 540 € est gardé, celui avec escale inconnue écarté
+        alert_gva = {**alert, "origins": ["GVA"]}
+        g3 = G()
+        g3.max_requests = 0
+        res3 = {}
+        M.process_alert(alert_gva, res3, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g3, {}, TODAY), budget=4)
+        self.assertEqual((res3["best"]["eur"], res3["best"]["source"]), (540, "aviasales"))
 
 
 class GoogleQuery(unittest.TestCase):

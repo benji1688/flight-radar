@@ -301,11 +301,40 @@ def rt_trip(entry: dict, min_gain: float) -> Trip | None:
     return Trip(out, ret, {"round_trip": True})
 
 
+def tp_round_trips(alert: dict, res: dict, ctx: Ctx, outs: list[str], rets: list[str], dests: list[str]) -> list[Trip]:
+    """Estimations Aviasales pour les billets aller-retour (cache relu toutes les 6 h)."""
+    tp = res.get("tp") or {}
+    if ctx.tp.enabled and age(tp.get("at"), ctx.now) >= TP_EVERY:
+        found = []
+        for o in alert["origins"]:
+            for dst in dests:
+                for mo in months_between(outs[0], outs[-1]):
+                    for mr in months_between(rets[0], rets[-1]):
+                        for x in ctx.tp.round_trip(o, dst, mo, mr, alert.get("direct", False), ctx.fx, ctx.fee):
+                            leg = x["out"]
+                            if not out_ok(alert, leg, ctx.today) or ret_window(alert, d(leg.date), d(x["ret_date"])) is False:
+                                continue
+                            if alert.get("max_layover") and (leg.stops or x["ret_stops"]):
+                                continue   # durée d'escale inconnue chez Aviasales : on ne garde que les directs
+                            found.append({**leg.to_dict(), "ret": x["ret_date"], "ret_time": x["ret_time"]})
+        found.sort(key=lambda z: z["eur"])
+        tp = {"at": iso_now(), "rt": found[:100]}
+        res["tp"] = tp
+    trips = []
+    for z in tp.get("rt", []):
+        out = Leg.from_dict(z)
+        ret = Leg(out.destination, out.origin, z["ret"], 0.0, "EUR", 0.0, "fr", "aviasales", time=z.get("ret_time"),
+                  link=out.link)
+        trips.append(Trip(out, ret, {"round_trip": True}))
+    return trips
+
+
 def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list[str], rets: list[str],
                        dests: list[str]) -> dict | None:
     """Alerte « aller-retour » : un seul billet (bien moins cher en long-courrier que deux allers simples)."""
     min_gain = float(ctx.settings.get("min_gain_eur", 15))
     store = res.setdefault("legs", {})
+    estimates = tp_round_trips(alert, res, ctx, outs, rets, dests) if outs and rets else []
     combos = [(o, dst, out, ret) for dst in dests for o in alert["origins"] if o != dst
               for out in outs for ret in rets if ret_window(alert, d(out), d(ret)) is not False]
     valid = {rt_key(*c) for c in combos}
@@ -365,18 +394,24 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
         log.warning("Google bloqué pendant %s : %s", alert["id"], e)
 
     all_trips = trips()
+    # Estimations Aviasales gardées seulement si Google n'a pas encore vérifié ces dates-là.
+    checked = {(t.out.origin, t.out.date, t.ret.date) for t in all_trips}
+    est = [t for t in estimates if (t.out.origin, t.out.date, t.ret.date) not in checked]
     res["coverage"] = {"legs_known": len(store), "legs_total": len(combos), "dests": len(dests)}
-    res["top"] = [t.to_dict() for t in all_trips[:8]]
-    if not all_trips:
+    res["top"] = [t.to_dict() for t in all_trips[:8]] + [t.to_dict() for t in est[:4]]
+    if not all_trips and not est:
         res.pop("best", None)
         return None
-    res["best"] = all_trips[0].to_dict()
+    res["best"] = (all_trips or est)[0].to_dict()
+    if not all_trips:
+        deals = select_deals(alert, best_per_destination(est), res, ctx.settings)
+        return {"text": build_digest(alert, deals, res, ctx.settings, ctx.airports)} if deals else None
     today_s = ctx.today.isoformat()
     hist = [h for h in res.get("history", []) if h[0] != today_s]
     prev_today = next((h[1] for h in res.get("history", []) if h[0] == today_s), None)
     hist.append([today_s, round(min(all_trips[0].eur, prev_today) if prev_today is not None else all_trips[0].eur, 2)])
     res["history"] = hist[-HISTORY_DAYS:]
-    deals = select_deals(alert, best_per_destination(all_trips), res, ctx.settings)
+    deals = select_deals(alert, best_per_destination(sorted(all_trips + est, key=lambda t: t.eur)), res, ctx.settings)
     return {"text": build_digest(alert, deals, res, ctx.settings, ctx.airports)} if deals else None
 
 

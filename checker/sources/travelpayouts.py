@@ -58,6 +58,36 @@ class Travelpayouts:
         return [x for x in (parse_item(it, fx, fee_pct) for it in payload.get("data") or []) if x]
 
 
+    def round_trip(self, origin: str, destination: str, month_out: str, month_ret: str, direct: bool,
+                   fx: FX, fee_pct: float) -> list[dict]:
+        """Billets aller-retour en cache. Renvoie des éléments bruts : {"out": Leg, "ret_date", "ret_time", "ret_stops"}."""
+        if not self.enabled:
+            return []
+        params = {
+            "origin": origin, "destination": destination, "departure_at": month_out, "return_at": month_ret,
+            "one_way": "false", "direct": "true" if direct else "false", "currency": "eur", "market": "fr",
+            "sorting": "price", "unique": "false", "limit": 1000, "page": 1, "token": self.token,
+        }
+        self.calls += 1
+        try:
+            r = requests.get(API, params=params, timeout=30)
+            r.raise_for_status()
+            data = r.json().get("data") or []
+        except Exception as e:
+            log.warning("Aviasales aller-retour %s→%s %s : %s", origin, destination, month_out, e)
+            return []
+        out = []
+        for it in data:
+            leg = parse_item(it, fx, fee_pct)
+            ret_at = it.get("return_at") or ""
+            if not leg or len(ret_at) < 10:
+                continue
+            back = it.get("return_transfers")
+            out.append({"out": leg, "ret_date": ret_at[:10], "ret_time": ret_at[11:16] if len(ret_at) >= 16 else None,
+                        "ret_stops": int(back) if back is not None else None})
+        return out
+
+
 def parse_item(it: dict, fx: FX, fee_pct: float) -> Leg | None:
     try:
         out_at = it["departure_at"]
