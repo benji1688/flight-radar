@@ -287,6 +287,98 @@ def best_per_destination(trips: list[Trip]) -> list[Trip]:
     return out
 
 
+def rt_key(o: str, dst: str, out: str, ret: str) -> str:
+    return f"RT:{o}>{dst}@{out}~{ret}"
+
+
+def rt_trip(entry: dict, min_gain: float) -> Trip | None:
+    """Billet aller-retour : le prix total est porté par l'aller, le retour n'est qu'un repère de date."""
+    out = best_leg(entry, min_gain)
+    if out is None:
+        return None
+    ret = Leg(out.destination, out.origin, entry["ret"], 0.0, out.currency, 0.0, out.market, "google",
+              link=out.link)
+    return Trip(out, ret, {"round_trip": True})
+
+
+def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list[str], rets: list[str],
+                       dests: list[str]) -> dict | None:
+    """Alerte « aller-retour » : un seul billet (bien moins cher en long-courrier que deux allers simples)."""
+    min_gain = float(ctx.settings.get("min_gain_eur", 15))
+    store = res.setdefault("legs", {})
+    combos = [(o, dst, out, ret) for dst in dests for o in alert["origins"] if o != dst
+              for out in outs for ret in rets if ret_window(alert, d(out), d(ret)) is not False]
+    valid = {rt_key(*c) for c in combos}
+    for k in list(store):
+        if k not in valid:
+            del store[k]
+
+    def trips() -> list[Trip]:
+        return sorted((t for t in (rt_trip(store[k], min_gain) for k in store) if t), key=lambda t: t.eur)
+
+    top_ttl = TOP_TTL_PRIO if alert.get("priority") else TOP_TTL
+    used, per_search = 0, int(ctx.settings.get("markets_per_search", 3))
+    try:
+        best = trips()[:2]
+        queue = [(t.out.origin, t.out.destination, t.out.date, t.ret.date) for t in best
+                 if age(store[rt_key(t.out.origin, t.out.destination, t.out.date, t.ret.date)].get("at"), ctx.now) >= top_ttl]
+        queue += [c for c in combos if rt_key(*c) not in store]
+        queue += [c for _, c in sorted((store[rt_key(*c)]["at"], c) for c in combos if rt_key(*c) in store
+                                       and age(store[rt_key(*c)]["at"], ctx.now) >= LEG_TTL)]
+        seen = set()
+        for o, dst, out, ret in queue:
+            k = rt_key(o, dst, out, ret)
+            if k in seen:
+                continue
+            seen.add(k)
+            if used >= budget - budget // 4 or not ctx.google.available:
+                break
+            used += 1
+            w = out_window(alert, d(out), ctx.today)
+            leg = ctx.google.search_leg(o, dst, out, MARKETS["fr"], alert.get("direct", False), w or None,
+                                        ctx.fx, ctx.fee, alert.get("max_layover"), ret_day=ret)
+            store[k] = {"at": iso_now(), "ret": ret, "fr": leg.to_dict() if leg else None,
+                        "mk": (store.get(k) or {}).get("mk", {})}
+        # Pays de vente : sur la meilleure combinaison seulement
+        for t in trips()[:1]:
+            k = rt_key(t.out.origin, t.out.destination, t.out.date, t.ret.date)
+            mk = store[k].setdefault("mk", {})
+            route = f"{t.out.origin}-{t.out.destination}"
+            ranked = rank_markets(ctx.stats, route, ctx.airports.get(t.out.destination, {}).get("country"),
+                                  ctx.settings.get("excluded_markets") or [])
+            for code in ranked[:per_search]:
+                if used >= budget or not ctx.google.available:
+                    break
+                if mk.get(code) and age(mk[code].get("at"), ctx.now) < top_ttl:
+                    continue
+                used += 1
+                w = out_window(alert, d(t.out.date), ctx.today)
+                q = ctx.google.search_leg(t.out.origin, t.out.destination, t.out.date, MARKETS[code],
+                                          alert.get("direct", False), w or None, ctx.fx, ctx.fee,
+                                          alert.get("max_layover"), ret_day=t.ret.date)
+                mk[code] = {**q.to_dict(), "at": iso_now()} if q else {"none": True, "at": iso_now()}
+                if q and store[k].get("fr"):
+                    gain = store[k]["fr"]["eur"] - q.eur
+                    record(ctx.stats, route, code, gain >= 1, max(gain, 0))
+    except Blocked as e:
+        log.warning("Google bloqué pendant %s : %s", alert["id"], e)
+
+    all_trips = trips()
+    res["coverage"] = {"legs_known": len(store), "legs_total": len(combos), "dests": len(dests)}
+    res["top"] = [t.to_dict() for t in all_trips[:8]]
+    if not all_trips:
+        res.pop("best", None)
+        return None
+    res["best"] = all_trips[0].to_dict()
+    today_s = ctx.today.isoformat()
+    hist = [h for h in res.get("history", []) if h[0] != today_s]
+    prev_today = next((h[1] for h in res.get("history", []) if h[0] == today_s), None)
+    hist.append([today_s, round(min(all_trips[0].eur, prev_today) if prev_today is not None else all_trips[0].eur, 2)])
+    res["history"] = hist[-HISTORY_DAYS:]
+    deals = select_deals(alert, best_per_destination(all_trips), res, ctx.settings)
+    return {"text": build_digest(alert, deals, res, ctx.settings, ctx.airports)} if deals else None
+
+
 def process_alert(alert: dict, res: dict, ctx: Ctx, budget: int) -> dict | None:
     """Traite une alerte, met à jour `res` et renvoie éventuellement un message à envoyer."""
     min_gain = float(ctx.settings.get("min_gain_eur", 15))
@@ -302,6 +394,10 @@ def process_alert(alert: dict, res: dict, ctx: Ctx, budget: int) -> dict | None:
     for k in list(store):
         if k.split("@")[1] not in allowed:
             del store[k]
+
+    if alert.get("round_trip") and alert["destinations"]:
+        dests = [x for x in alert["destinations"] if x not in alert["origins"]]
+        return process_round_trip(alert, res, ctx, budget, outs, rets, dests)
 
     tp = tp_discovery(alert, res, ctx, outs, rets)
     if alert["destinations"]:

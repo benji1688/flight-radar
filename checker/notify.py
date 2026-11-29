@@ -58,6 +58,8 @@ def place(code: str, airports: dict) -> str:
 
 
 def leg_line(arrow: str, leg: Leg, settings: dict) -> str:
+    if leg.eur == 0 and leg.price == 0:   # retour d'un billet aller-retour : seulement la date
+        return f"{arrow} {fmt_day(leg.date)} (même billet)"
     parts = [f"{arrow} {fmt_day(leg.date)}" + (f" {leg.time}" if leg.time else "")]
     if leg.airline:
         parts.append(escape(leg.airline))
@@ -93,8 +95,10 @@ def build_digest(alert: dict, deals: list[tuple[Trip, str]], res: dict, settings
             lines.append(leg_line("🛬", t.ret, settings) + f" · {nights} nuit{'s' if nights > 1 else ''}")
         foreign = foreign or t.out.market != "fr" or (t.ret and t.ret.market != "fr")
     lines.append("")
-    if any(t.ret for t, _ in deals):
+    if any(t.ret and not t.extra.get("round_trip") for t, _ in deals):
         lines.append("ℹ️ Aller et retour sont deux billets séparés (souvent le moins cher en low-cost).")
+    if any(t.extra.get("round_trip") for t, _ in deals):
+        lines.append("ℹ️ Billet aller-retour : prix total, horaires et escales affichés pour l'aller ; le détail du retour est sur le lien.")
     if any(t.source != "google" for t, _ in deals):
         lines.append("ℹ️ Estimation Aviasales = prix vu récemment par d'autres voyageurs : ouvre le lien pour vérifier qu'il est toujours dispo.")
     if foreign:

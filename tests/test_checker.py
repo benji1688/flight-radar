@@ -225,6 +225,31 @@ class Layover(unittest.TestCase):
         self.assertFalse(any(c[1] == "NCE" for c in g.calls))
 
 
+class RoundTrip(unittest.TestCase):
+    def test_bangkok(self):
+        alert = {"id": "a4", "origins": ["LYS", "CDG"], "destinations": ["BKK"], "date_from": "2027-08-02",
+                 "date_to": "2027-08-07", "months": [], "weekends": False, "nights": [18, 23], "one_way": False,
+                 "direct": False, "max_price": None, "dep_window": None, "ret_window": None, "out_rules": None,
+                 "ret_rules": None, "out_dates": None, "ret_dates": ["2027-08-%02d" % x for x in range(20, 26)],
+                 "max_layover": 5, "round_trip": True, "notify": True}
+
+        class G(FakeGoogle):
+            def search_leg(self, o, dst, day, market, direct, window, fx, fee, max_layover=None, ret_day=None):
+                self.requests += 1
+                self.calls.append((o, dst, day, ret_day, market.code))
+                price = 650 if o == "CDG" else 820
+                return leg(o, dst, day, price - int(day[-2:]), "10:30", market=market.code, stops=1)
+
+        g = G()
+        ctx = M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g, {}, TODAY)
+        res = {}
+        msg = M.process_alert(alert, res, ctx, budget=200)
+        self.assertTrue(all(c[3] for c in g.calls))                    # toujours un billet aller-retour
+        self.assertEqual(res["coverage"]["legs_total"], 2 * 21)         # 21 couples de dates (18 à 23 nuits)
+        self.assertEqual((res["best"]["origin"], res["best"]["out_date"]), ("CDG", "2027-08-07"))
+        self.assertIn("même billet", msg["text"])
+
+
 class GoogleQuery(unittest.TestCase):
     def test_query_build_offline(self):
         from fast_flights import FlightQuery, Passengers, create_query

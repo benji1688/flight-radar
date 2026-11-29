@@ -71,7 +71,7 @@ const HELP = `<b>✈️ Flight Radar</b>
 <code>/alerte de lyon vers partout en decembre,janvier depart jeu apres 18, ven apres 12 retour sam, dim, lun avant 6 max 100</code>
 <code>/alerte de lyon vers partout aller 30/12 ou 31/12 retour 02/01 ou 03/01</code>
 
-Mots compris : <i>de, vers (ou partout), du … au …, en mars, weekends mars,avril, nuits 2-4, max 80, direct, escale max 2h, aller-simple, prio</i>
+Mots compris : <i>de, vers (ou partout), du … au …, en mars, weekends mars,avril, nuits 2-4, max 80, direct, escale max 2h, aller-simple, aller-retour (un seul billet, idéal long-courrier), prio</i>
 « partout » exclut les destinations en France sauf la Corse (les escales en France restent possibles).
 Horaires : <i>depart 6-12</i>, ou par jour : <i>depart jeu apres 18, ven 12-20</i> · <i>retour dim, lun avant 6</i>
 Dates précises : <i>aller 30/12 ou 31/12 retour 02/01</i>
@@ -189,12 +189,13 @@ async function handleCommand(env, chatId, text) {
           const est = q.source === 'aviasales' ? ' <i>(estimation Aviasales)</i>' : '';
           msg += `\n${i + 1}. <b>${fmtEur(q.eur)}</b> ${esc(q.origin)} → ${esc(q.destination)}${est}\n`;
           msg += `   🛫 ${fmtDay(q.out_date)}${q.out_time ? ` ${esc(q.out_time)}` : ''}${q.out_airline ? ` · ${esc(q.out_airline)}` : ''}`;
-          if (q.out_eur !== undefined && q.ret_date) msg += ` · ${fmtEur(q.out_eur)}`;
+          if (q.out_eur !== undefined && q.ret_date && !q.round_trip) msg += ` · ${fmtEur(q.out_eur)}`;
           if (q.out_market && q.out_market !== 'fr') msg += ` · vente ${esc(q.out_market.toUpperCase())}`;
           if (q.out_link || q.link) msg += ` · <a href="${esc(q.out_link || q.link)}">lien</a>`;
           if (q.ret_date) {
             msg += `\n   🛬 ${fmtDay(q.ret_date)}${q.ret_time ? ` ${esc(q.ret_time)}` : ''}${q.ret_airline ? ` · ${esc(q.ret_airline)}` : ''}`;
-            if (q.ret_eur !== undefined && q.ret_eur !== null) msg += ` · ${fmtEur(q.ret_eur)}`;
+            if (q.round_trip) msg += ' · même billet';
+            else if (q.ret_eur !== undefined && q.ret_eur !== null) msg += ` · ${fmtEur(q.ret_eur)}`;
             if (q.ret_market && q.ret_market !== 'fr') msg += ` · vente ${esc(q.ret_market.toUpperCase())}`;
             if (q.ret_link) msg += ` · <a href="${esc(q.ret_link)}">lien</a>`;
           }

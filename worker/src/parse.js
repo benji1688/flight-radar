@@ -52,7 +52,7 @@ const KEYWORDS = new Set([
   'de', 'depuis', 'vers', 'pour', 'a', 'du', 'au', 'jusqu', "jusqu'au", 'en',
   'weekend', 'weekends', 'we', 'week-end', 'week-ends', 'max', 'budget', 'nuit', 'nuits',
   'sejour', 'jours', 'direct', 'aller-simple', 'simple', 'as', 'depart', 'retour', 'prio', 'aller',
-  'escale', 'escales',
+  'escale', 'escales', 'aller-retour',
 ]);
 
 // Durée d'escale : "2h", "2", "1h30", "90min" → heures.
@@ -188,6 +188,7 @@ export function parseAlert(text, today) {
   const norm = normalize(text)
     .replace(/^\/alerte(@\w+)?/, '')
     .replace(/aller[\s-]simple/g, 'aller-simple')
+    .replace(/aller[\s-]retour|billet[\s-]unique/g, 'aller-retour')
     .replace(/week[\s-]?ends?/g, 'weekends')
     .replace(/n'importe(\s+ou)?/g, 'partout')
     .replace(/sans[\s-]escales?/g, 'direct')
@@ -201,7 +202,7 @@ export function parseAlert(text, today) {
     origins: [], destinations: [], date_from: null, date_to: null, months: [],
     weekends: false, nights: null, one_way: false, direct: false, max_price: null,
     dep_window: null, ret_window: null, priority: false,
-    out_rules: null, ret_rules: null, out_dates: null, ret_dates: null, max_layover: null,
+    out_rules: null, ret_rules: null, out_dates: null, ret_dates: null, max_layover: null, round_trip: false,
   };
   const errors = [];
   let destSet = false;
@@ -280,6 +281,7 @@ export function parseAlert(text, today) {
     }
     if (tok === 'direct') { a.direct = true; i++; continue; }
     if (tok === 'aller-simple' || tok === 'as' || tok === 'simple') { a.one_way = true; i++; continue; }
+    if (tok === 'aller-retour') { a.round_trip = true; i++; continue; }
     if (tok === 'depart' || tok === 'retour' || tok === 'aller') {
       const { spec, next, used } = parseLegSpec(tokens, i + 1, today);
       if (!used) { errors.push(`Rien de compris après « ${tok} » (ex. ${tok} jeu apres 18, ven apres 12 · ${tok} 30/12,31/12 · ${tok} 6-12)`); i += 1; continue; }
@@ -301,6 +303,7 @@ export function parseAlert(text, today) {
 
   if (!a.origins.length) errors.push('Il manque le départ (ex. « de LYS »)');
   if (!destSet) errors.push('Il manque la destination (ex. « vers BCN » ou « vers partout »)');
+  if (a.round_trip && !a.destinations.length) errors.push('« aller-retour » demande une destination précise (pas « partout »)');
 
   // Période
   if (a.out_dates && a.out_dates.length && !a.date_from && !a.months.length) {
@@ -363,6 +366,7 @@ export function describeAlert(a) {
   } else if (!a.out_dates) {
     parts.push(`${a.weekends ? 'week-ends du ' : 'du '}${fmtDate(a.date_from)} au ${fmtDate(a.date_to)}`);
   }
+  if (a.round_trip) parts.push('billet aller-retour');
   if (a.one_way) parts.push('aller simple');
   else if (a.nights) parts.push(a.nights[0] === a.nights[1] ? `${a.nights[0]} nuit(s)` : `${a.nights[0]}-${a.nights[1]} nuits`);
   const fmtWin = (w) => (!w ? '' : (w[1] >= 24 ? ` après ${w[0]}h` : (w[0] === 0 ? ` avant ${w[1]}h` : ` ${w[0]}h-${w[1]}h`)));

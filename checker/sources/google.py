@@ -141,16 +141,22 @@ class GoogleFlights:
         return ok
 
     def search_leg(self, origin: str, destination: str, day: str, market: Market, direct: bool,
-                   window: list | None, fx: FX, fee_pct: float, max_layover: float | None = None) -> Leg | None:
+                   window: list | None, fx: FX, fee_pct: float, max_layover: float | None = None,
+                   ret_day: str | None = None) -> Leg | None:
         """Aller simple le moins cher à cette date, dans le créneau, vendu dans le pays `market`.
 
+        Avec `ret_day` : aller-retour sur un seul billet ; le prix renvoyé est celui du billet complet,
+        l'horaire et les escales sont ceux de l'aller (Google ne détaille le retour qu'après avoir choisi l'aller).
         Renvoie None s'il n'y a aucun vol compatible (ou pas de réponse).
         """
         if not self.available or not fx.has(market.currency):
             return None
         legs = [FlightQuery(date=day, from_airport=origin, to_airport=destination)]
-        q = create_query(flights=legs, trip="one-way", seat="economy", passengers=Passengers(adults=1),
-                         language=market.hl, currency=market.currency, max_stops=0 if direct else None)
+        if ret_day:
+            legs.append(FlightQuery(date=ret_day, from_airport=destination, to_airport=origin))
+        q = create_query(flights=legs, trip="round-trip" if ret_day else "one-way", seat="economy",
+                         passengers=Passengers(adults=1), language=market.hl, currency=market.currency,
+                         max_stops=0 if direct else None)
         link = f"{URL}?{urlencode({**q.params(), 'gl': market.gl})}"
 
         if self.requests:
