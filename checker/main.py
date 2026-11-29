@@ -445,6 +445,12 @@ def process_alert(alert: dict, res: dict, ctx: Ctx, budget: int) -> dict | None:
     estimates = [t for t in best_per_destination(tp_trips(alert, tp, google_dests, ctx.today))
                  if alert["destinations"] or not domestic(alert, t.out.destination, ctx)] if tp else []
     res["top"] = [t.to_dict() for t in shown[:8]] + [t.to_dict() for t in estimates[:4]]
+    # On oublie les trajets des destinations qui ne font plus partie de l'alerte (ex. vols intérieurs exclus).
+    keep = set(dests)
+    for k in list(store):
+        o, rest = k.split(">")
+        if o not in keep and rest.split("@")[0] not in keep:
+            del store[k]
     res["coverage"] = {"legs_known": len(store),
                        "legs_total": len(dests) * len(alert["origins"]) * (len(outs) + len(rets)),
                        "dests": len(dests)}
