@@ -52,7 +52,7 @@ const KEYWORDS = new Set([
   'de', 'depuis', 'vers', 'pour', 'a', 'du', 'au', 'jusqu', "jusqu'au", 'en',
   'weekend', 'weekends', 'we', 'week-end', 'week-ends', 'max', 'budget', 'nuit', 'nuits',
   'sejour', 'jours', 'direct', 'aller-simple', 'simple', 'as', 'depart', 'retour', 'prio', 'aller',
-  'escale', 'escales', 'aller-retour',
+  'escale', 'escales', 'aller-retour', 'duree', 'trajet', 'vol',
 ]);
 
 // Durée d'escale : "2h", "2", "1h30", "90min" → heures.
@@ -202,7 +202,7 @@ export function parseAlert(text, today) {
     origins: [], destinations: [], date_from: null, date_to: null, months: [],
     weekends: false, nights: null, one_way: false, direct: false, max_price: null,
     dep_window: null, ret_window: null, priority: false,
-    out_rules: null, ret_rules: null, out_dates: null, ret_dates: null, max_layover: null, round_trip: false,
+    out_rules: null, ret_rules: null, out_dates: null, ret_dates: null, max_layover: null, round_trip: false, max_duration: null,
   };
   const errors = [];
   let destSet = false;
@@ -257,6 +257,14 @@ export function parseAlert(text, today) {
       const h = parseHours(tokens[j]);
       if (h !== null && h > 0) { a.max_layover = h; i = j + 1; continue; }
       errors.push('Durée d\'escale illisible (ex. escale max 2h)');
+      i = j; continue;
+    }
+    if ((tok === 'duree' || tok === 'trajet' || tok === 'vol') && ['max', 'maximum', 'de', 'moins'].includes(tokens[i + 1])) {
+      let j = i + 2;
+      if (tokens[j] === 'de') j++;
+      const h = parseHours(tokens[j]);
+      if (h !== null && h > 0) { a.max_duration = h; i = j + 1; continue; }
+      errors.push('Durée de vol illisible (ex. duree max 17h)');
       i = j; continue;
     }
     if (tok === 'max' || tok === 'budget') {
@@ -380,6 +388,7 @@ export function describeAlert(a) {
   if (a.max_price) parts.push(`max ${a.max_price} €`);
   if (a.direct) parts.push('direct');
   if (a.max_layover) parts.push(`escale ≤ ${fmtHours(a.max_layover)}`);
+  if (a.max_duration) parts.push(`trajet ≤ ${fmtHours(a.max_duration)} par sens`);
   if (a.dep_window) parts.push(`départ${fmtWin(a.dep_window)}`);
   if (a.ret_window) parts.push(`retour${fmtWin(a.ret_window)}`);
   if (a.priority) parts.push('⚡ prio');

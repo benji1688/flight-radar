@@ -61,6 +61,21 @@ def longest_layover(segments) -> int:
     return worst
 
 
+def total_minutes(segments) -> int | None:
+    """Durée totale d'un trajet : somme des vols + correspondances (calculées dans le fuseau de l'escale)."""
+    try:
+        total = sum(int(x.duration) for x in segments)
+    except (TypeError, ValueError):
+        return None
+    lay = 0
+    for a, b in zip(segments, segments[1:]):
+        arr, dep = _minutes(a.arrival), _minutes(b.departure)
+        if arr is None or dep is None:
+            return None
+        lay += dep - arr
+    return total + lay
+
+
 def _hhmm(t) -> str | None:
     hm = _hm(t)
     return f"{hm[0]:02d}:{hm[1]:02d}" if hm else None
@@ -149,7 +164,7 @@ class GoogleFlights:
 
     def search_leg(self, origin: str, destination: str, day: str, market: Market, direct: bool,
                    window: list | None, fx: FX, fee_pct: float, max_layover: float | None = None,
-                   ret_day: str | None = None) -> Leg | None:
+                   ret_day: str | None = None, max_duration: float | None = None) -> Leg | None:
         """Aller simple le moins cher à cette date, dans le créneau, vendu dans le pays `market`.
 
         Avec `ret_day` : aller-retour sur un seul billet ; le prix renvoyé est celui du billet complet,
@@ -184,14 +199,17 @@ class GoogleFlights:
                 continue
             if max_layover is not None and stops and longest_layover(f.flights) > max_layover * 60:
                 continue
+            dur = total_minutes(f.flights)
+            if max_duration is not None and (dur is None or dur > max_duration * 60):
+                continue
             if best is None or f.price < best[0].price:
-                best = (f, dep, stops)
+                best = (f, dep, stops, dur)
         if best is None:
             return None
-        f, dep, stops = best
+        f, dep, stops, dur = best
         eur = fx.effective_eur(f.price, market.currency, fee_pct)
         if eur is None:
             return None
         return Leg(origin=origin, destination=destination, date=day, price=float(f.price),
                    currency=market.currency, eur=eur, market=market.code, source="google",
-                   airline=", ".join(f.airlines[:2]), stops=stops, time=dep, link=link)
+                   airline=", ".join(f.airlines[:2]), stops=stops, time=dep, link=link, duration=dur)

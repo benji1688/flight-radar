@@ -166,7 +166,7 @@ class FakeGoogle:
     def available(self):
         return self.requests < self.max_requests
 
-    def search_leg(self, o, dst, day, market, direct, window, fx, fee, max_layover=None):
+    def search_leg(self, o, dst, day, market, direct, window, fx, fee, max_layover=None, **kw):
         self.requests += 1
         self.calls.append((o, dst, day, market.code))
         wd = date.fromisoformat(day).weekday()
@@ -231,6 +231,22 @@ class Layover(unittest.TestCase):
                 seg(dt((2026, 12, 4), (None, 40)), dt((2026, 12, 4), (2, 0)))]
         self.assertEqual(longest_layover(late), 90)
 
+    def test_total_duration(self):
+        from types import SimpleNamespace as N
+        from checker.sources.google import total_minutes
+        from checker.planner import out_ok
+        dt = lambda d, t: N(date=d, time=t)
+        # Paris → Doha 6h20, escale 2h10, Doha → Bangkok 6h45
+        segs = [N(departure=dt((2027, 8, 3), (10, 0)), arrival=dt((2027, 8, 3), (18, 20)), duration=380),
+                N(departure=dt((2027, 8, 3), (20, 30)), arrival=dt((2027, 8, 4), (7, 15)), duration=405)]
+        self.assertEqual(total_minutes(segs), 380 + 130 + 405)
+        alert = {**FLEX, "max_duration": 17}
+        x = leg("LYS", "BCN", "2026-12-03", 40, "19:30")
+        x.duration = 18 * 60
+        self.assertFalse(out_ok(alert, x, TODAY))
+        x.duration = 16 * 60
+        self.assertTrue(out_ok(alert, x, TODAY))
+
     def test_domestic_excluded(self):
         g = FakeGoogle()
         ctx = M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g,
@@ -248,7 +264,7 @@ class RoundTrip(unittest.TestCase):
                  "max_layover": 5, "round_trip": True, "notify": True}
 
         class G(FakeGoogle):
-            def search_leg(self, o, dst, day, market, direct, window, fx, fee, max_layover=None, ret_day=None):
+            def search_leg(self, o, dst, day, market, direct, window, fx, fee, max_layover=None, ret_day=None, **kw):
                 self.requests += 1
                 self.calls.append((o, dst, day, ret_day, market.code))
                 price = 650 if o == "CDG" else 820

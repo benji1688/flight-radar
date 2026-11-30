@@ -101,3 +101,11 @@ test('escale max', () => {
   assert.match(describeAlert(r.alert), /escale ≤ 2h/);
   assert.equal(parseAlert('/alerte de LYS vers BCN escale 1h30', T).alert.max_layover, 1.5);
 });
+
+test('durée max de trajet', () => {
+  const r = parseAlert('/alerte de LYS vers BKK en aout duree max 17h escale max 5h aller-retour', T);
+  assert.ok(!r.errors, JSON.stringify(r.errors));
+  assert.equal(r.alert.max_duration, 17);
+  assert.equal(r.alert.max_layover, 5);
+  assert.match(describeAlert(r.alert), /trajet ≤ 17h par sens/);
+});

@@ -65,6 +65,8 @@ def leg_line(arrow: str, leg: Leg, settings: dict) -> str:
         parts.append(escape(leg.airline))
     if leg.stops is not None:
         parts.append("direct" if leg.stops == 0 else f"{leg.stops} escale{'s' if leg.stops > 1 else ''}")
+    if leg.duration:
+        parts.append(f"{leg.duration // 60}h{leg.duration % 60:02d} de trajet")
     parts.append(f"{round(leg.eur)} €")
     line = " · ".join(parts)
     if leg.market != "fr":

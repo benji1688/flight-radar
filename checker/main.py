@@ -220,7 +220,8 @@ def query_leg(o: str, dst: str, day: str, alert: dict, store: dict, ctx: Ctx) ->
         store[leg_key(o, dst, day)] = {"at": iso_now(), "fr": None, "mk": {}}
         return
     leg = ctx.google.search_leg(o, dst, day, MARKETS["fr"], alert.get("direct", False), window or None,
-                                ctx.fx, ctx.fee, alert.get("max_layover"))
+                                ctx.fx, ctx.fee, alert.get("max_layover"),
+                                max_duration=alert.get("max_duration"))
     key = leg_key(o, dst, day)
     entry = store.setdefault(key, {})
     entry.update({"at": iso_now(), "fr": leg.to_dict() if leg else None})
@@ -258,7 +259,7 @@ def compare_markets(trips: list[Trip], alert: dict, store: dict, res: dict, ctx:
                 used += 1
                 q = ctx.google.search_leg(leg.origin, leg.destination, leg.date, MARKETS[code],
                                           alert.get("direct", False), window or None, ctx.fx, ctx.fee,
-                                          alert.get("max_layover"))
+                                          alert.get("max_layover"), max_duration=alert.get("max_duration"))
                 if q is None:
                     mk[code] = {"none": True, "at": iso_now()}
                     continue
@@ -316,6 +317,9 @@ def tp_round_trips(alert: dict, res: dict, ctx: Ctx, outs: list[str], rets: list
                                 continue
                             if alert.get("max_layover") and (leg.stops or x["ret_stops"]):
                                 continue   # durée d'escale inconnue chez Aviasales : on ne garde que les directs
+                            md = alert.get("max_duration")
+                            if md and x.get("ret_duration") and x["ret_duration"] > md * 60:
+                                continue
                             found.append({**leg.to_dict(), "ret": x["ret_date"], "ret_time": x["ret_time"]})
         found.sort(key=lambda z: z["eur"])
         tp = {"at": iso_now(), "rt": found[:100]}
@@ -366,7 +370,8 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
             used += 1
             w = out_window(alert, d(out), ctx.today)
             leg = ctx.google.search_leg(o, dst, out, MARKETS["fr"], alert.get("direct", False), w or None,
-                                        ctx.fx, ctx.fee, alert.get("max_layover"), ret_day=ret)
+                                        ctx.fx, ctx.fee, alert.get("max_layover"), ret_day=ret,
+                                        max_duration=alert.get("max_duration"))
             store[k] = {"at": iso_now(), "ret": ret, "fr": leg.to_dict() if leg else None,
                         "mk": (store.get(k) or {}).get("mk", {})}
         # Pays de vente : sur la meilleure combinaison seulement
@@ -385,7 +390,8 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
                 w = out_window(alert, d(t.out.date), ctx.today)
                 q = ctx.google.search_leg(t.out.origin, t.out.destination, t.out.date, MARKETS[code],
                                           alert.get("direct", False), w or None, ctx.fx, ctx.fee,
-                                          alert.get("max_layover"), ret_day=t.ret.date)
+                                          alert.get("max_layover"), ret_day=t.ret.date,
+                                          max_duration=alert.get("max_duration"))
                 mk[code] = {**q.to_dict(), "at": iso_now()} if q else {"none": True, "at": iso_now()}
                 if q and store[k].get("fr"):
                     gain = store[k]["fr"]["eur"] - q.eur

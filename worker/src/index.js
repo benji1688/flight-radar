@@ -71,7 +71,7 @@ const HELP = `<b>✈️ Flight Radar</b>
 <code>/alerte de lyon vers partout en decembre,janvier depart jeu apres 18, ven apres 12 retour sam, dim, lun avant 6 max 100</code>
 <code>/alerte de lyon vers partout aller 30/12 ou 31/12 retour 02/01 ou 03/01</code>
 
-Mots compris : <i>de, vers (ou partout), du … au …, en mars, weekends mars,avril, nuits 2-4, max 80, direct, escale max 2h, aller-simple, aller-retour (un seul billet, idéal long-courrier), prio</i>
+Mots compris : <i>de, vers (ou partout), du … au …, en mars, weekends mars,avril, nuits 2-4, max 80, direct, escale max 2h, duree max 17h, aller-simple, aller-retour (un seul billet, idéal long-courrier), prio</i>
 « partout » exclut les destinations en France sauf la Corse (les escales en France restent possibles).
 Horaires : <i>depart 6-12</i>, ou par jour : <i>depart jeu apres 18, ven 12-20</i> · <i>retour dim, lun avant 6</i>
 Dates précises : <i>aller 30/12 ou 31/12 retour 02/01</i>
@@ -84,6 +84,7 @@ Villes connues : lyon, geneve, paris, londres, milan… Sinon code aéroport à 
 /notif a3 off · /notif a3 on — couper / remettre les notifs
 /prio a3 — vérifier à chaque passage (sinon un passage sur trois)
 /escale a3 2h — escales de 2 h maximum (/escale a3 off pour enlever)
+/duree a3 17h — 17 h de trajet maximum par sens, escales comprises
 /suppr a3 — supprimer
 /go — lancer une recherche tout de suite
 
@@ -188,12 +189,13 @@ async function handleCommand(env, chatId, text) {
         r.top.forEach((q, i) => {
           const est = q.source === 'aviasales' ? ' <i>(estimation Aviasales)</i>' : '';
           msg += `\n${i + 1}. <b>${fmtEur(q.eur)}</b> ${esc(q.origin)} → ${esc(q.destination)}${est}\n`;
-          msg += `   🛫 ${fmtDay(q.out_date)}${q.out_time ? ` ${esc(q.out_time)}` : ''}${q.out_airline ? ` · ${esc(q.out_airline)}` : ''}`;
+          const dur = (m) => (m ? ` · ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : '');
+          msg += `   🛫 ${fmtDay(q.out_date)}${q.out_time ? ` ${esc(q.out_time)}` : ''}${q.out_airline ? ` · ${esc(q.out_airline)}` : ''}${dur(q.out_duration)}`;
           if (q.out_eur !== undefined && q.ret_date && !q.round_trip) msg += ` · ${fmtEur(q.out_eur)}`;
           if (q.out_market && q.out_market !== 'fr') msg += ` · vente ${esc(q.out_market.toUpperCase())}`;
           if (q.out_link || q.link) msg += ` · <a href="${esc(q.out_link || q.link)}">lien</a>`;
           if (q.ret_date) {
-            msg += `\n   🛬 ${fmtDay(q.ret_date)}${q.ret_time ? ` ${esc(q.ret_time)}` : ''}${q.ret_airline ? ` · ${esc(q.ret_airline)}` : ''}`;
+            msg += `\n   🛬 ${fmtDay(q.ret_date)}${q.ret_time ? ` ${esc(q.ret_time)}` : ''}${q.ret_airline ? ` · ${esc(q.ret_airline)}` : ''}${dur(q.ret_duration)}`;
             if (q.round_trip) msg += ' · même billet';
             else if (q.ret_eur !== undefined && q.ret_eur !== null) msg += ` · ${fmtEur(q.ret_eur)}`;
             if (q.ret_market && q.ret_market !== 'fr') msg += ` · vente ${esc(q.ret_market.toUpperCase())}`;
@@ -208,6 +210,22 @@ async function handleCommand(env, chatId, text) {
         msg += `\n<b>Historique (meilleur prix du jour)</b>\n${h.map((x) => `${x[0].slice(5)} : ${fmtEur(x[1])}`).join('\n')}\nMin ${fmtEur(Math.min(...prices))} · Max ${fmtEur(Math.max(...prices))}`;
       }
       return send(env, chatId, msg);
+    }
+
+    case '/duree': {
+      const a = findAlert();
+      if (!a) return send(env, chatId, 'Exemple : /duree a4 17h (17 h de trajet maximum par sens, escales comprises) · /duree a4 off');
+      const v = (rest[1] || '').toLowerCase();
+      if (['off', 'non', 'aucune'].includes(v)) a.max_duration = null;
+      else {
+        const h = parseHours(v);
+        if (!h) return send(env, chatId, 'Durée illisible. Exemple : /duree a4 17h');
+        a.max_duration = h;
+      }
+      await putJSON(env, 'alerts', alerts);
+      return send(env, chatId, a.max_duration
+        ? `✅ ${a.id} : ${fmtHours(a.max_duration)} de trajet maximum par sens, escales comprises. Appliqué aux prochaines recherches.`
+        : `✅ ${a.id} : plus de limite sur la durée du trajet.`);
     }
 
     case '/escale': {

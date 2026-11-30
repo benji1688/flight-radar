@@ -31,6 +31,7 @@ class Leg:
     stops: int | None = None
     time: str | None = None   # "HH:MM" au départ
     link: str = ""
+    duration: int | None = None   # durée totale du trajet en minutes (escales comprises), si connue
 
     @property
     def key(self) -> str:
@@ -66,12 +67,12 @@ class Trip:
             "origin": o.origin, "destination": o.destination,
             "out_date": o.date, "out_time": o.time, "out_airline": o.airline, "out_stops": o.stops,
             "out_market": o.market, "out_price": o.price, "out_currency": o.currency, "out_eur": round(o.eur, 2),
-            "out_link": o.link,
+            "out_link": o.link, "out_duration": o.duration,
             "ret_date": r.date if r else None, "ret_time": r.time if r else None,
             "ret_airline": r.airline if r else None, "ret_stops": r.stops if r else None,
             "ret_market": r.market if r else None, "ret_price": r.price if r else None,
             "ret_currency": r.currency if r else None, "ret_eur": round(r.eur, 2) if r else None,
-            "ret_link": r.link if r else None,
+            "ret_link": r.link if r else None, "ret_duration": r.duration if r else None,
             "eur": round(self.eur, 2), "source": self.source,
             # compatibilité avec l'affichage du bot
             "market": o.market if (not r or r.market == o.market) else "mix",
@@ -153,11 +154,15 @@ def layover_unknown(alert: dict, leg: Leg) -> bool:
     return bool(alert.get("max_layover")) and leg.source == "aviasales" and leg.stops not in (None, 0)
 
 
+def too_long(alert: dict, leg: Leg) -> bool:
+    return bool(alert.get("max_duration")) and leg.duration is not None and leg.duration > alert["max_duration"] * 60
+
+
 def out_ok(alert: dict, leg: Leg, today: date) -> bool:
     w = out_window(alert, d(leg.date), today)
     if w is False:
         return False
-    if (alert.get("direct") and leg.stops not in (None, 0)) or layover_unknown(alert, leg):
+    if (alert.get("direct") and leg.stops not in (None, 0)) or layover_unknown(alert, leg) or too_long(alert, leg):
         return False
     return in_window(leg.time, w or None)
 
@@ -200,7 +205,7 @@ def ret_ok(alert: dict, leg: Leg) -> bool:
     w = ret_window(alert, None, d(leg.date))
     if w is False:
         return False
-    if (alert.get("direct") and leg.stops not in (None, 0)) or layover_unknown(alert, leg):
+    if (alert.get("direct") and leg.stops not in (None, 0)) or layover_unknown(alert, leg) or too_long(alert, leg):
         return False
     return in_window(leg.time, w or None)
 

@@ -84,7 +84,8 @@ class Travelpayouts:
                 continue
             back = it.get("return_transfers")
             out.append({"out": leg, "ret_date": ret_at[:10], "ret_time": ret_at[11:16] if len(ret_at) >= 16 else None,
-                        "ret_stops": int(back) if back is not None else None})
+                        "ret_stops": int(back) if back is not None else None,
+                        "ret_duration": _int(it.get("duration_back"))})
         return out
 
 
@@ -105,7 +106,15 @@ def parse_item(it: dict, fx: FX, fee_pct: float) -> Leg | None:
         market="fr", source="aviasales", airline=it.get("airline", ""),
         stops=int(transfers) if transfers is not None else None,
         time=out_at[11:16] if len(out_at) >= 16 else None, link=link,
+        duration=_int(it.get("duration_to") or it.get("duration")),
     )
+
+
+def _int(x) -> int | None:
+    try:
+        return int(x) if x is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def load_airports() -> dict[str, dict]:
