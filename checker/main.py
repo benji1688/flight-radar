@@ -23,7 +23,7 @@ from .fx import FX
 from .markets import MARKETS, rank_markets, record
 from .notify import build_digest, is_quiet, select_deals
 from .planner import (Leg, Trip, best_trips, d, leg_key, months_between, out_dates, out_ok, out_window,
-                      paris_now, ret_dates, ret_ok, ret_window)
+                      paris_now, ret_dates, ret_ok, ret_window, too_long)
 from .sources.google import Blocked, GoogleFlights
 from .sources.travelpayouts import Travelpayouts, load_airports
 
@@ -354,7 +354,9 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
             del store[k]
 
     def trips() -> list[Trip]:
-        return sorted((t for t in (rt_trip(store[k], min_gain) for k in store) if t), key=lambda t: t.eur)
+        # Les limites sont réappliquées aux prix déjà en mémoire (une limite ajoutée après coup compte tout de suite).
+        found = (rt_trip(store[k], min_gain) for k in store)
+        return sorted((t for t in found if t and not too_long(alert, t.out)), key=lambda t: t.eur)
 
     top_ttl = TOP_TTL_PRIO if alert.get("priority") else TOP_TTL
     used, per_search = 0, int(ctx.settings.get("markets_per_search", 3))
@@ -469,7 +471,9 @@ def process_alert(alert: dict, res: dict, ctx: Ctx, budget: int) -> dict | None:
     def current_trips() -> list[Trip]:
         out_keys = [leg_key(o, dst, day) for dst in dests for o in alert["origins"] for day in outs]
         ret_keys = [leg_key(dst, o, day) for dst in dests for o in alert["origins"] for day in rets]
-        return best_trips(alert, known_legs(store, out_keys, min_gain), known_legs(store, ret_keys, min_gain))
+        outs_known = [x for x in known_legs(store, out_keys, min_gain) if not too_long(alert, x)]
+        rets_known = [x for x in known_legs(store, ret_keys, min_gain) if not too_long(alert, x)]
+        return best_trips(alert, outs_known, rets_known)
 
     # Par petits lots : la file est recalculée après chaque lot pour tenir compte des prix trouvés
     # (une destination trop chère est abandonnée, ses retours ne sont pas cherchés).

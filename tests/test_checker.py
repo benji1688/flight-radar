@@ -302,6 +302,14 @@ class RoundTrip(unittest.TestCase):
         e = Empty()
         M.process_alert(alert, res, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), e, {}, TODAY), budget=6)
         self.assertTrue(res["legs"][best_key]["fr"])
+        # Une limite de durée ajoutée après coup s'applique tout de suite aux prix en mémoire
+        for e in res["legs"].values():
+            if e.get("fr"):
+                e["fr"]["duration"] = 20 * 60
+        g4 = G()
+        g4.max_requests = 0
+        M.process_alert({**alert, "max_duration": 17}, res, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g4, {}, TODAY), budget=2)
+        self.assertNotEqual(res.get("best", {}).get("source"), "google")
 
 
 class GoogleQuery(unittest.TestCase):
