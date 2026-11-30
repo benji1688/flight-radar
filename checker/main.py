@@ -201,7 +201,8 @@ def plan_queue(alert: dict, store: dict, dests: list[str], outs: list[str], rets
     # 3. Revérifier les trajets anciens (les plus vieux d'abord)
     # (un trajet « sans vol » est revérifié au bout de 3 jours : de nouveaux vols ont pu ouvrir)
     for _, k in sorted((store[k]["at"], k) for k in store
-                       if age(store[k].get("at"), ctx.now) >= (LEG_TTL if store[k].get("fr") else 3 * LEG_TTL)):
+                       if age(store[k].get("at"), ctx.now) >= (LEG_TTL if store[k].get("fr")
+                                                               else TP_EVERY if store[k].get("empty") else 3 * LEG_TTL)):
         o, rest = k.split(">")
         dst, day = rest.split("@")
         push("out" if o in alert["origins"] else "ret", o, dst, day)
@@ -223,11 +224,17 @@ def query_leg(o: str, dst: str, day: str, alert: dict, store: dict, ctx: Ctx) ->
                                 ctx.fx, ctx.fee, alert.get("max_layover"),
                                 max_duration=alert.get("max_duration"))
     key = leg_key(o, dst, day)
+    if leg is None and getattr(ctx.google, "last_empty", False):
+        # Réponse vide : souvent un refus déguisé de Google, pas une absence de vols.
+        # On ne touche pas à ce qu'on savait déjà (un bon prix ne doit pas disparaître pour ça).
+        if key not in store:
+            store[key] = {"at": iso_now(), "fr": None, "mk": {}, "empty": True}
+            ctx.empty_keys.append(key)
+        return
     entry = store.setdefault(key, {})
     entry.update({"at": iso_now(), "fr": leg.to_dict() if leg else None})
+    entry.pop("empty", None)
     entry.setdefault("mk", {})
-    if getattr(ctx.google, "last_empty", False):
-        ctx.empty_keys.append(key)   # à oublier si Google s'avère bloqué (réponse vide ≠ aucun vol)
 
 
 def compare_markets(trips: list[Trip], alert: dict, store: dict, res: dict, ctx: Ctx, budget: int) -> int:
@@ -357,8 +364,10 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
                  if age(store[rt_key(t.out.origin, t.out.destination, t.out.date, t.ret.date)].get("at"), ctx.now) >= top_ttl]
         # Billets jamais vérifiés, dates par dates : chaque aéroport de départ est couvert dès les premiers passages.
         queue += sorted((c for c in combos if rt_key(*c) not in store), key=lambda c: (c[2], c[3]))
-        queue += [c for _, c in sorted((store[rt_key(*c)]["at"], c) for c in combos if rt_key(*c) in store
-                                       and age(store[rt_key(*c)]["at"], ctx.now) >= LEG_TTL)]
+        def stale(e):   # réponse vide ou « aucun vol » : revérifié au bout de 6 h ; prix connu : au bout de 24 h
+            return age(e["at"], ctx.now) >= (LEG_TTL if e.get("fr") else TP_EVERY)
+        queue += [c for _, c in sorted((store[rt_key(*c)]["at"], c) for c in combos
+                                       if rt_key(*c) in store and stale(store[rt_key(*c)]))]
         seen = set()
         for o, dst, out, ret in queue:
             k = rt_key(o, dst, out, ret)
@@ -372,6 +381,11 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
             leg = ctx.google.search_leg(o, dst, out, MARKETS["fr"], alert.get("direct", False), w or None,
                                         ctx.fx, ctx.fee, alert.get("max_layover"), ret_day=ret,
                                         max_duration=alert.get("max_duration"))
+            if leg is None and getattr(ctx.google, "last_empty", False):
+                # Réponse vide : on garde le prix déjà connu ; billet inconnu revérifié plus tard.
+                if k not in store:
+                    store[k] = {"at": iso_now(), "ret": ret, "fr": None, "mk": {}, "empty": True}
+                continue
             store[k] = {"at": iso_now(), "ret": ret, "fr": leg.to_dict() if leg else None,
                         "mk": (store.get(k) or {}).get("mk", {})}
         # Pays de vente : sur la meilleure combinaison seulement
@@ -403,7 +417,8 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
     # Estimations Aviasales gardées seulement si Google n'a pas encore vérifié ces dates-là.
     checked = {(t.out.origin, t.out.date, t.ret.date) for t in all_trips}
     est = [t for t in estimates if (t.out.origin, t.out.date, t.ret.date) not in checked]
-    res["coverage"] = {"legs_known": len(store), "legs_total": len(combos), "dests": len(dests)}
+    res["coverage"] = {"legs_known": sum(1 for e in store.values() if not e.get("empty")),
+                       "legs_total": len(combos), "dests": len(dests)}
     res["top"] = [t.to_dict() for t in all_trips[:8]] + [t.to_dict() for t in est[:4]]
     if not all_trips and not est:
         res.pop("best", None)
@@ -494,7 +509,7 @@ def process_alert(alert: dict, res: dict, ctx: Ctx, budget: int) -> dict | None:
         o, rest = k.split(">")
         if o not in keep and rest.split("@")[0] not in keep:
             del store[k]
-    res["coverage"] = {"legs_known": len(store),
+    res["coverage"] = {"legs_known": sum(1 for e in store.values() if not e.get("empty")),
                        "legs_total": len(dests) * len(alert["origins"]) * (len(outs) + len(rets)),
                        "dests": len(dests)}
     if shown:

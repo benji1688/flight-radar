@@ -290,6 +290,18 @@ class RoundTrip(unittest.TestCase):
         res3 = {}
         M.process_alert(alert_gva, res3, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), g3, {}, TODAY), budget=4)
         self.assertEqual((res3["best"]["eur"], res3["best"]["source"]), (540, "aviasales"))
+        # Une réponse vide de Google n'efface pas un prix déjà trouvé
+        best_key = next(k for k, e in res["legs"].items() if e.get("fr"))
+        res["legs"][best_key]["at"] = "2026-01-01T00:00:00+00:00"   # vieux : sera rafraîchi
+
+        class Empty(G):
+            def search_leg(self, *a, **kw):
+                self.requests += 1
+                self.last_empty = True
+                return None
+        e = Empty()
+        M.process_alert(alert, res, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), e, {}, TODAY), budget=6)
+        self.assertTrue(res["legs"][best_key]["fr"])
 
 
 class GoogleQuery(unittest.TestCase):
