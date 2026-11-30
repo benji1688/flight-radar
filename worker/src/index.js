@@ -129,6 +129,17 @@ function fmtEur(n) { return `${Math.round(n)} €`; }
 
 const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
 const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+// Heure de Paris, au lieu de l'UTC brut (qui a 1 h de retard en hiver, 2 h en été).
+function fmtParis(iso) {
+  if (!iso) return '?';
+  const dt = new Date(iso);
+  const day = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short' }).format(dt);
+  const hm = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(dt);
+  const mins = Math.round((Date.now() - dt.getTime()) / 60000);
+  const ago = mins < 1 ? 'à l\'instant' : mins < 60 ? `il y a ${mins} min` : `il y a ${Math.floor(mins / 60)} h ${mins % 60} min`;
+  return `${day} à ${hm} (${ago})`;
+}
+
 function fmtDay(isoDate) {
   const dt = new Date(`${isoDate}T12:00:00Z`);
   return `${JOURS[dt.getUTCDay()]} ${dt.getUTCDate()} ${MOIS[dt.getUTCMonth()]}`;
@@ -179,7 +190,7 @@ async function handleCommand(env, chatId, text) {
       const r = (await getEngine(env)).results[a.id];
       let msg = `<b>${a.id}</b> ${esc(describeAlert(a))}\n`;
       if (!r) return send(env, chatId, `${msg}\nPas encore de recherche.`);
-      msg += `Dernière recherche : ${esc((r.last_check || '').replace('T', ' ').slice(0, 16))} UTC\n`;
+      msg += `Dernière recherche : ${fmtParis(r.last_check)}\n`;
       if (r.coverage) {
         const c = r.coverage;
         msg += `Trajets vérifiés : ${c.legs_known}/${c.legs_total} sur ${c.dests} destination(s)\n`;
@@ -272,7 +283,7 @@ async function handleCommand(env, chatId, text) {
     case '/go':
     case '/chercher': {
       const go = await triggerSearch(env);
-      if (go.ok) return send(env, chatId, '🚀 Recherche lancée sur toutes tes alertes actives. Résultats dans 2 à 3 minutes (/liste, /voir).');
+      if (go.ok) return send(env, chatId, '🚀 Recherche lancée sur toutes tes alertes actives. Le passage dure 1 à 2 minutes : refais /statut ensuite, l\'heure du dernier passage sera à jour.');
       if (go.reason === 'token') return send(env, chatId, GO_SETUP);
       if (go.reason === 'recent') return send(env, chatId, 'Une recherche vient d\'être lancée, attends 2 minutes.');
       return send(env, chatId, `❌ Impossible de lancer la recherche (${esc(go.reason)}). Vérifie le secret GH_DISPATCH_TOKEN.`);
@@ -314,7 +325,7 @@ Pays exclus : ${(s.excluded_markets || []).join(', ').toUpperCase() || 'aucun'}`
     case '/statut': {
       const { run } = await getEngine(env);
       if (!run) return send(env, chatId, 'Le moteur n\'a pas encore tourné. Il passe toutes les 15 minutes (onglet Actions sur GitHub).');
-      return send(env, chatId, `<b>Dernier passage</b> : ${esc(run.at.replace('T', ' ').slice(0, 16))} UTC
+      return send(env, chatId, `<b>Dernier passage</b> : ${fmtParis(run.at)}
 Alertes vérifiées : ${run.alerts_checked}
 Requêtes Google Flights : ${run.google_requests} (${esc(run.google_status)})
 Requêtes Aviasales : ${run.tp_calls}
