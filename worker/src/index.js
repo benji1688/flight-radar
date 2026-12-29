@@ -393,6 +393,19 @@ export default {
         return json({ ok: true });
       }
 
+      // Maintenance (workflow GitHub « Maintenance ») : liste et suppression d'alertes.
+      if (url.pathname === '/api/alerts' && req.method === 'GET') {
+        return json(await getJSON(env, 'alerts', []));
+      }
+      if (url.pathname === '/api/alerts/delete' && req.method === 'POST') {
+        const { ids } = await req.json();
+        const alerts = await getJSON(env, 'alerts', []);
+        const keep = alerts.filter((a) => !(ids || []).includes(a.id));
+        await putJSON(env, 'alerts', keep);
+        await Promise.all(alerts.filter((a) => (ids || []).includes(a.id)).map((a) => env.STATE.delete(`legs:${a.id}`)));
+        return json({ ok: true, deleted: alerts.length - keep.length, remaining: keep.map((a) => a.id) });
+      }
+
       // Mémoire détaillée des trajets d'une alerte : stockée telle quelle, sans être relue par le bot
       // (le JSON peut peser plusieurs centaines de Ko).
       const legsMatch = url.pathname.match(/^\/api\/legs\/(a\d+)$/);
