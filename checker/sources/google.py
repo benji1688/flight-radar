@@ -164,7 +164,8 @@ class GoogleFlights:
 
     def search_leg(self, origin: str, destination: str, day: str, market: Market, direct: bool,
                    window: list | None, fx: FX, fee_pct: float, max_layover: float | None = None,
-                   ret_day: str | None = None, max_duration: float | None = None) -> Leg | None:
+                   ret_day: str | None = None, max_duration: float | None = None,
+                   ret_from: str | None = None) -> Leg | None:
         """Aller simple le moins cher à cette date, dans le créneau, vendu dans le pays `market`.
 
         Avec `ret_day` : aller-retour sur un seul billet ; le prix renvoyé est celui du billet complet,
@@ -175,8 +176,10 @@ class GoogleFlights:
             return None
         legs = [FlightQuery(date=day, from_airport=origin, to_airport=destination)]
         if ret_day:
-            legs.append(FlightQuery(date=ret_day, from_airport=destination, to_airport=origin))
-        q = create_query(flights=legs, trip="round-trip" if ret_day else "one-way", seat="economy",
+            # ret_from : retour depuis une autre ville (billet « multi-destinations », ex. aller Bali, retour Singapour)
+            legs.append(FlightQuery(date=ret_day, from_airport=ret_from or destination, to_airport=origin))
+        trip = ("multi-city" if ret_from else "round-trip") if ret_day else "one-way"
+        q = create_query(flights=legs, trip=trip, seat="economy",
                          passengers=Passengers(adults=1), language=market.hl, currency=market.currency,
                          max_stops=0 if direct else None)
         link = f"{URL}?{urlencode({**q.params(), 'gl': market.gl})}"

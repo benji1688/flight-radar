@@ -304,8 +304,8 @@ def rt_trip(entry: dict, min_gain: float) -> Trip | None:
     out = best_leg(entry, min_gain)
     if out is None:
         return None
-    ret = Leg(out.destination, out.origin, entry["ret"], 0.0, out.currency, 0.0, out.market, "google",
-              link=out.link)
+    ret = Leg(entry.get("ret_from") or out.destination, out.origin, entry["ret"], 0.0, out.currency, 0.0,
+              out.market, "google", link=out.link)
     return Trip(out, ret, {"round_trip": True})
 
 
@@ -345,7 +345,8 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
     """Alerte « aller-retour » : un seul billet (bien moins cher en long-courrier que deux allers simples)."""
     min_gain = float(ctx.settings.get("min_gain_eur", 15))
     store = res.setdefault("legs", {})
-    estimates = tp_round_trips(alert, res, ctx, outs, rets, dests) if outs and rets else []
+    # Aviasales ne connaît que les vrais allers-retours : pas d'estimation pour un retour depuis une autre ville.
+    estimates = tp_round_trips(alert, res, ctx, outs, rets, dests) if outs and rets and not alert.get("ret_from") else []
     combos = [(o, dst, out, ret) for dst in dests for o in alert["origins"] if o != dst
               for out in outs for ret in rets if ret_window(alert, d(out), d(ret)) is not False]
     valid = {rt_key(*c) for c in combos}
@@ -382,14 +383,14 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
             w = out_window(alert, d(out), ctx.today)
             leg = ctx.google.search_leg(o, dst, out, MARKETS["fr"], alert.get("direct", False), w or None,
                                         ctx.fx, ctx.fee, alert.get("max_layover"), ret_day=ret,
-                                        max_duration=alert.get("max_duration"))
+                                        max_duration=alert.get("max_duration"), ret_from=alert.get("ret_from"))
             if leg is None and getattr(ctx.google, "last_empty", False):
                 # Réponse vide : on garde le prix déjà connu ; billet inconnu revérifié plus tard.
                 if k not in store:
                     store[k] = {"at": iso_now(), "ret": ret, "fr": None, "mk": {}, "empty": True}
                 continue
-            store[k] = {"at": iso_now(), "ret": ret, "fr": leg.to_dict() if leg else None,
-                        "mk": (store.get(k) or {}).get("mk", {})}
+            store[k] = {"at": iso_now(), "ret": ret, "ret_from": alert.get("ret_from"),
+                        "fr": leg.to_dict() if leg else None, "mk": (store.get(k) or {}).get("mk", {})}
         # Pays de vente : sur la meilleure combinaison seulement
         for t in trips()[:1]:
             k = rt_key(t.out.origin, t.out.destination, t.out.date, t.ret.date)
@@ -407,7 +408,7 @@ def process_round_trip(alert: dict, res: dict, ctx: Ctx, budget: int, outs: list
                 q = ctx.google.search_leg(t.out.origin, t.out.destination, t.out.date, MARKETS[code],
                                           alert.get("direct", False), w or None, ctx.fx, ctx.fee,
                                           alert.get("max_layover"), ret_day=t.ret.date,
-                                          max_duration=alert.get("max_duration"))
+                                          max_duration=alert.get("max_duration"), ret_from=alert.get("ret_from"))
                 mk[code] = {**q.to_dict(), "at": iso_now()} if q else {"none": True, "at": iso_now()}
                 if q and store[k].get("fr"):
                     gain = store[k]["fr"]["eur"] - q.eur

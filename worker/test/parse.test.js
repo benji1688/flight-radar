@@ -109,3 +109,13 @@ test('durée max de trajet', () => {
   assert.equal(r.alert.max_layover, 5);
   assert.match(describeAlert(r.alert), /trajet ≤ 17h par sens/);
 });
+
+test('retour depuis une autre ville (billet unique)', () => {
+  const r = parseAlert('/alerte de LYS,CDG,ORY,GVA vers bali aller 03/08/2027 retour depuis singapour 21/08/2027 ou 22/08/2027 escale max 4h duree max 19h', T);
+  assert.ok(!r.errors, JSON.stringify(r.errors));
+  assert.equal(r.alert.ret_from, 'SIN');
+  assert.equal(r.alert.round_trip, true);
+  assert.deepEqual(r.alert.destinations, ['DPS']);
+  assert.deepEqual(r.alert.ret_dates, ['2027-08-21', '2027-08-22']);
+  assert.match(describeAlert(r.alert), /billet unique, retour depuis SIN/);
+});

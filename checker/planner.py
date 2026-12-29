@@ -105,6 +105,8 @@ def in_window(hhmm: str | None, window: list | None) -> bool:
 def nights_range(alert: dict) -> tuple[int, int]:
     if alert.get("nights"):
         return tuple(alert["nights"])
+    if alert.get("out_dates") and alert.get("ret_dates"):
+        return (1, 400)   # dates d'aller et de retour imposées : la durée découle des dates choisies
     if alert.get("out_dates") or alert.get("ret_dates"):
         return (1, 10)
     if alert.get("out_rules") or alert.get("ret_rules"):

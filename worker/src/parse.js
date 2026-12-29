@@ -37,6 +37,7 @@ export const CITIES = {
   athenes: ['ATH'], istanbul: ['IST', 'SAW'], marrakech: ['RAK'], casablanca: ['CMN'],
   tunis: ['TUN'], alger: ['ALG'], dubrovnik: ['DBV'], split: ['SPU'], malte: ['MLA'],
   'new-york': ['JFK', 'EWR'], montreal: ['YUL'], tokyo: ['HND', 'NRT'], bangkok: ['BKK'],
+  bali: ['DPS'], denpasar: ['DPS'], singapour: ['SIN'], phuket: ['HKT'], 'kuala-lumpur': ['KUL'], dubai: ['DXB'],
 };
 
 // Jours au format Python (lundi = 0), utilisés par le moteur.
@@ -202,7 +203,7 @@ export function parseAlert(text, today) {
     origins: [], destinations: [], date_from: null, date_to: null, months: [],
     weekends: false, nights: null, one_way: false, direct: false, max_price: null,
     dep_window: null, ret_window: null, priority: false,
-    out_rules: null, ret_rules: null, out_dates: null, ret_dates: null, max_layover: null, round_trip: false, max_duration: null,
+    out_rules: null, ret_rules: null, out_dates: null, ret_dates: null, max_layover: null, round_trip: false, max_duration: null, ret_from: null,
   };
   const errors = [];
   let destSet = false;
@@ -290,6 +291,14 @@ export function parseAlert(text, today) {
     if (tok === 'direct') { a.direct = true; i++; continue; }
     if (tok === 'aller-simple' || tok === 'as' || tok === 'simple') { a.one_way = true; i++; continue; }
     if (tok === 'aller-retour') { a.round_trip = true; i++; continue; }
+    if (tok === 'retour' && ['depuis', 'de'].includes(tokens[i + 1]) && tokens[i + 2]) {
+      // Retour depuis une autre ville (ex. aller Bali, retour depuis Singapour) : un seul billet multi-destinations.
+      const { places, errors: e } = parsePlaces([tokens[i + 2]]);
+      if (places.length === 1 && places[0] !== '*' && !e.length) {
+        a.ret_from = places[0];
+        tokens.splice(i + 1, 2);
+      }
+    }
     if (tok === 'depart' || tok === 'retour' || tok === 'aller') {
       const { spec, next, used } = parseLegSpec(tokens, i + 1, today);
       if (!used) { errors.push(`Rien de compris après « ${tok} » (ex. ${tok} jeu apres 18, ven apres 12 · ${tok} 30/12,31/12 · ${tok} 6-12)`); i += 1; continue; }
@@ -312,6 +321,7 @@ export function parseAlert(text, today) {
   if (!a.origins.length) errors.push('Il manque le départ (ex. « de LYS »)');
   if (!destSet) errors.push('Il manque la destination (ex. « vers BCN » ou « vers partout »)');
   if (a.round_trip && !a.destinations.length) errors.push('« aller-retour » demande une destination précise (pas « partout »)');
+  if (a.ret_from && !a.round_trip) a.round_trip = true;   // retour depuis une autre ville = un seul billet
 
   // Période
   if (a.out_dates && a.out_dates.length && !a.date_from && !a.months.length) {
@@ -374,7 +384,7 @@ export function describeAlert(a) {
   } else if (!a.out_dates) {
     parts.push(`${a.weekends ? 'week-ends du ' : 'du '}${fmtDate(a.date_from)} au ${fmtDate(a.date_to)}`);
   }
-  if (a.round_trip) parts.push('billet aller-retour');
+  if (a.round_trip) parts.push(a.ret_from ? `billet unique, retour depuis ${a.ret_from}` : 'billet aller-retour');
   if (a.one_way) parts.push('aller simple');
   else if (a.nights) parts.push(a.nights[0] === a.nights[1] ? `${a.nights[0]} nuit(s)` : `${a.nights[0]}-${a.nights[1]} nuits`);
   const fmtWin = (w) => (!w ? '' : (w[1] >= 24 ? ` après ${w[0]}h` : (w[0] === 0 ? ` avant ${w[1]}h` : ` ${w[0]}h-${w[1]}h`)));

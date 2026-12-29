@@ -312,6 +312,29 @@ class RoundTrip(unittest.TestCase):
         self.assertNotEqual(res.get("best", {}).get("source"), "google")
 
 
+class OpenJaw(unittest.TestCase):
+    def test_bali_singapour(self):
+        alert = {"id": "a9", "origins": ["CDG"], "destinations": ["DPS"], "date_from": "2027-08-03",
+                 "date_to": "2027-08-03", "months": [], "weekends": False, "nights": None, "one_way": False,
+                 "direct": False, "max_price": None, "dep_window": None, "ret_window": None, "out_rules": None,
+                 "ret_rules": None, "out_dates": ["2027-08-03"], "ret_dates": ["2027-08-21", "2027-08-22"],
+                 "round_trip": True, "ret_from": "SIN", "notify": True}
+        calls = []
+
+        class G(FakeGoogle):
+            def search_leg(self, o, dst, day, market, direct, window, fx, fee, max_layover=None, ret_day=None,
+                           max_duration=None, ret_from=None):
+                self.requests += 1
+                calls.append((o, dst, day, ret_day, ret_from))
+                return leg(o, dst, day, 980, "11:00", market=market.code, stops=1)
+
+        res = {}
+        M.process_alert(alert, res, M.Ctx({"min_gain_eur": 15}, {}, FXR, FakeTP(), G(), {}, TODAY), budget=10)
+        self.assertEqual(res["coverage"]["legs_total"], 2)            # 18 et 19 nuits acceptées
+        self.assertTrue(all(c[4] == "SIN" for c in calls))
+        self.assertEqual(res["best"]["ret_date"][:7], "2027-08")
+
+
 class GoogleQuery(unittest.TestCase):
     def test_query_build_offline(self):
         from fast_flights import FlightQuery, Passengers, create_query
