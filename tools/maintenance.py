@@ -15,7 +15,7 @@ keep_codes = {x.strip().upper() for x in os.environ.get("KEEP", "").split(",") i
 def call(url, data=None, auth=True):
     req = urllib.request.Request(url, data=json.dumps(data).encode() if data is not None else None,
                                  method="POST" if data is not None else "GET",
-                                 headers={"content-type": "application/json",
+                                 headers={"content-type": "application/json", "user-agent": "flight-radar-maintenance",
                                           **({"authorization": f"Bearer {key}"} if auth else {})})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
