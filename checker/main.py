@@ -608,6 +608,8 @@ def main() -> int:
                 messages.append(msg)
 
     errors.extend(tp.errors)
+    for e in errors:
+        log.info("remarque : %s", e)
     if google.status == "bloqué":
         errors.append("Google Flights a refusé cette machine GitHub : reprise au prochain passage (autre machine).")
     blocked_streak = (prev_run.get("blocked_streak", 0) + 1) if google.status == "bloqué" else 0
